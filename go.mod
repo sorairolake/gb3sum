@@ -6,7 +6,7 @@ module github.com/sorairolake/gb3sum
 
 go 1.24.0
 
-toolchain go1.24.2
+toolchain go1.27.4
 
 require (
 	github.com/google/go-cmdtest v0.4.0
