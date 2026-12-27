@@ -6,7 +6,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -18,29 +17,33 @@ import (
 	"github.com/zeebo/blake3"
 )
 
-func readFile(filename string) (data []byte, err error) {
-	var reader io.Reader
-
-	switch filename {
-	case "-":
-		reader = os.Stdin
-	default:
-		file, err := os.Open(filename)
-		if err != nil {
-			return nil, err
-		}
-
-		defer func() {
-			e := file.Close()
-			if e != nil {
-				err = e
-			}
-		}()
-
-		reader = file
+func openInput(filename string) (io.ReadCloser, error) {
+	if filename == "-" {
+		return io.NopCloser(os.Stdin), nil
 	}
 
-	return io.ReadAll(reader)
+	return os.Open(filename)
+}
+
+func hashFile(filename string) (*blake3.Digest, error) {
+	input, err := openInput(filename)
+	if err != nil {
+		return nil, err
+	}
+
+	hasher := blake3.New()
+	_, err = io.Copy(hasher, input)
+	closeErr := input.Close()
+
+	if err != nil {
+		return nil, err
+	}
+
+	if closeErr != nil {
+		return nil, closeErr
+	}
+
+	return hasher.Digest(), nil
 }
 
 func escapeFilename(filename string) (string, bool) {
@@ -80,13 +83,12 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 		mismatchedChecksums := 0
 
 		for _, checksumFile := range args {
-			input, err := readFile(checksumFile)
+			input, err := openInput(checksumFile)
 			if err != nil {
 				return isSucceeded, err
 			}
 
-			reader := bytes.NewReader(input)
-			scanner := bufio.NewScanner(reader)
+			scanner := bufio.NewScanner(input)
 			lineNumber := 0
 
 			for scanner.Scan() {
@@ -113,7 +115,7 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 					continue
 				}
 
-				verifyInput, err := readFile(checksum.unescapedFilename)
+				digest, err := hashFile(checksum.unescapedFilename)
 				if err != nil {
 					numReadFailures++
 
@@ -125,13 +127,6 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 
 					continue
 				}
-
-				hasher := blake3.New()
-				if _, err := hasher.Write(verifyInput); err != nil {
-					return isSucceeded, err
-				}
-
-				digest := hasher.Digest()
 
 				out := make([]byte, len(checksum.digest))
 				if _, err := digest.Read(out); err != nil {
@@ -154,8 +149,13 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 				}
 			}
 
+			closeErr := input.Close()
 			if err := scanner.Err(); err != nil {
 				return isSucceeded, err
+			}
+
+			if closeErr != nil {
+				return isSucceeded, closeErr
 			}
 
 			if !opt.status {
@@ -220,20 +220,13 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 			}
 		}
 	} else {
-		hasher := blake3.New()
 		out := make([]byte, opt.length)
 
 		for _, filename := range args {
-			input, err := readFile(filename)
+			digest, err := hashFile(filename)
 			if err != nil {
 				return isSucceeded, err
 			}
-
-			if _, err := hasher.Write(input); err != nil {
-				return isSucceeded, err
-			}
-
-			digest := hasher.Digest()
 
 			clear(out)
 
@@ -255,7 +248,6 @@ func run(cmd *cobra.Command, args []string) (bool, error) {
 			}
 
 			fmt.Println(output)
-			hasher.Reset()
 		}
 	}
 
