@@ -14,6 +14,13 @@ All notable changes to this project will be documented in this file.
 The format is based on https://keepachangelog.com/[Keep a Changelog], and this
 project adheres to https://semver.org/[Semantic Versioning].
 
+== Unreleased
+
+=== Fixed
+
+* Stream files and standard input when computing and checking checksums to
+  avoid buffering entire inputs in memory ({issue-url}/102[#102])
+
 == {compare-url}/v0.2.4\...v0.2.5[0.2.5] - 2025-08-22
 
 === Changed
